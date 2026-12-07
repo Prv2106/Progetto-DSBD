@@ -1,4 +1,8 @@
-FROM python:3.9  
+# Kafka administration image.
+# Build from the repository root using KafkaAdmin as the build context:
+#   docker build -f KafkaAdmin/dockerfile-kafka-admin -t <registry>/kafka-admin-image:v1 KafkaAdmin
+
+FROM python:3.9
 
 WORKDIR /app
 

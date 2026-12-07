@@ -26,7 +26,7 @@ if _version_not_supported:
 
 
 class UserServiceStub(object):
-    """Missing associated documentation comment in .proto file."""
+    """Client stub for the ``usermanagement.UserService`` service."""
 
     def __init__(self, channel):
         """Constructor.
@@ -82,67 +82,79 @@ class UserServiceStub(object):
 
 
 class UserServiceServicer(object):
-    """Missing associated documentation comment in .proto file."""
+    """Server interface for the ``usermanagement.UserService`` service."""
 
     def RegisterUser(self, request, context):
-        """Metodi per la gestione degli utenti
+        """Registers a new user account.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UpdateUser(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Updates the ticker followed by an existing user.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def DeleteUser(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Deletes an existing user account.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def LoginUser(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Authenticates a user.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UpdateHighValue(self, request, context):
-        """aggiornamento delle soglie
+        """Updates the upper alert threshold of a user.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def UpdateLowValue(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Updates the lower alert threshold of a user.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def GetLatestValue(self, request, context):
-        """Metodi per il recupero dei dati
+        """Returns the latest stored value for a user's ticker.
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def GetAverageValue(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Returns the average of recent values for a user's ticker.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
     def ShowDetails(self, request, context):
-        """Missing associated documentation comment in .proto file."""
+        """Returns the ticker and thresholds configured for a user.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
 
 def add_UserServiceServicer_to_server(servicer, server):
+    """Registers the UserService implementation on a gRPC server.
+
+    Args:
+        servicer: Instance implementing the UserService methods.
+        server: gRPC server where the handlers are registered.
+    """
     rpc_method_handlers = {
             'RegisterUser': grpc.unary_unary_rpc_method_handler(
                     servicer.RegisterUser,
@@ -198,7 +210,7 @@ def add_UserServiceServicer_to_server(servicer, server):
 
  # This class is part of an EXPERIMENTAL API.
 class UserService(object):
-    """Missing associated documentation comment in .proto file."""
+    """Experimental static client for ``usermanagement.UserService``."""
 
     @staticmethod
     def RegisterUser(request,
@@ -211,6 +223,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Registers a new user account.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -238,6 +269,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Updates the ticker followed by an existing user.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -265,6 +315,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Deletes an existing user account.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -292,6 +361,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Authenticates a user.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -319,6 +407,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Updates the upper alert threshold of a user.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -346,6 +453,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Updates the lower alert threshold of a user.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -373,6 +499,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Returns the latest stored value for a user's ticker.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -400,6 +545,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Returns the average of recent values for a user's ticker.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,
@@ -427,6 +591,25 @@ class UserService(object):
             wait_for_ready=None,
             timeout=None,
             metadata=None):
+        """Returns the ticker and thresholds configured for a user.
+
+        This is the experimental static API; prefer using a channel stub.
+
+        Args:
+            request: Protobuf request message.
+            target: Server address or channel.
+            options: Optional channel options.
+            channel_credentials: Channel credentials, if any.
+            call_credentials: Call credentials, if any.
+            insecure: Whether to use an insecure channel.
+            compression: Optional compression algorithm.
+            wait_for_ready: Whether to wait for the channel to be ready.
+            timeout: Optional call timeout in seconds.
+            metadata: Optional call metadata.
+
+        Returns:
+            The protobuf response message.
+        """
         return grpc.experimental.unary_unary(
             request,
             target,

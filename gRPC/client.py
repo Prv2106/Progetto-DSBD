@@ -1,3 +1,14 @@
+"""Interactive command-line client for the gRPC ``UserService``.
+
+The client exposes an unauthenticated menu for registration and login, and an
+authenticated menu for account management, ticker updates and stock data
+retrieval. Every remote call sends ``user_id`` and ``request_id`` metadata so
+that the server can de-duplicate requests through the Redis cache.
+
+The server endpoint is selected through the required ``port`` command-line
+argument.
+"""
+
 import grpc
 import usermanagement_pb2
 import usermanagement_pb2_grpc
@@ -5,22 +16,28 @@ import uuid
 import argparse
 import time
 
-max_attempts = 20 # numero massimo di tentativi di ritrasmissione
-max_retries = 20  # Numero massimo di tentativi di riconnessione
-retry_interval = 5  # Intervallo di attesa tra i tentativi di connessione
+max_attempts = 20  # Maximum number of retransmission attempts per request.
+max_retries = 20  # Maximum number of reconnection attempts.
+retry_interval = 5  # Delay in seconds between reconnection attempts.
 
-"""
-    la variabile (globale) serve per gestire lo stato di utente loggato... 
-    In particolare, se è una stringa vuota il menù del client sarà quello per un utente non loggato;
-    diversamente, l'utente è loggato e quindi mostreremo il menù con cui può interagire.
-"""
-email = '' 
+# Global authentication state. An empty string means that no user is logged in;
+# any other value is the email address of the authenticated user.
+email = ''
 
 
 def register_user(stub, channel):
+    """Prompts for registration data and invokes the ``RegisterUser`` RPC.
+
+    Optional low and high thresholds are collected interactively. Negative
+    thresholds other than ``-1`` are discarded before the call.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     global email
 
-    # di seguito si chiede all'utente di inserire i dati necessari alla registrazione
+    # Collect the data required for registration.
     email = input("Inserisci la tua email: ")
     password = input("Inserisci la tua password: ") 
     ticker = input("Inserisci il ticker del tuo investimento: ")
@@ -29,7 +46,7 @@ def register_user(stub, channel):
 
     metadata = [
         ('user_id', email),
-        ('request_id', str(uuid.uuid4())) # generiamo uno uuid4 per garantire l'unicità della richiesta.
+        ('request_id', str(uuid.uuid4()))
     ]
 
     print("****PARAMETRI OPZIONALI****")
@@ -63,47 +80,53 @@ def register_user(stub, channel):
 
     print(f"Metadati che verranno passati al server: {metadata}")
 
-    # andiamo a "inizializzare" il messaggio di richiesta del file .proto
+    # Build the protobuf request message.
     request = usermanagement_pb2.UserRegisterRequest(email=email, password=password, ticker=ticker, low_value = low_value, high_value = high_value)
 
-    # Meccanismo di "timeout & retry"
+    # Timeout and retry handling.
     for attempt in range(max_attempts):
         try:
-             # qui ci interfacciamo con il server (invochiamo la funzione apposita)
             response = stub.RegisterUser(request, timeout = 2, metadata = metadata)
             print(f"\nEsito: {response.success}, Messaggio: {response.message}")
             if response.success is False:
-                email = '' # settiamo la variabile globale 'email' a stringa vuota perchè non è avvenuta effettivamente la registrazione (e il conseguente login)
+                # Registration did not succeed, so no user is authenticated.
+                email = ''
             return
-        
+
         except grpc.RpcError as err:
-            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED: # se è scaduto il timeout
+            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("\n############################################################")
                 print(f"Timeout superato, tentativo {attempt + 1} di {max_attempts}")
                 print("############################################################")
-                continue  # Prova un altro tentativo
-            
-            # se, durante la richiesta, la connessione col server viene persa, viene ritentata 
-            # la connessione e, in caso di successo, la richiesta viene ripetuta.
-            elif err.code() == grpc.StatusCode.UNAVAILABLE: 
+                continue
+
+            elif err.code() == grpc.StatusCode.UNAVAILABLE:
+                # Attempt to restore the connection before retrying.
                 print("Errore: server non disponibile")
                 wait_for_server(channel)
                 continue
-            else: # nel caso di altri tipi di errori, la richiesta al server fallisce in maniera non recuperabile.
+            else:
+                # Non-recoverable gRPC error.
                 print(f"Errore: {err}")
                 break
 
-        except ValueError as e: # errori del tipo: email non valida, password vuota o ticker vuoto.
+        except ValueError as e:
+            # Invalid input such as an empty password or malformed email.
             print(f"Errore: {e}")
             break
 
-    # questa parte di codice viene eseguita nel caso in cui non è possibile eseguire la richiesta
-    # cioè, errore irrecuperabile o tentativi superati.
-    email = '' 
+    # Reached only after a non-recoverable error or exhausted retries.
+    email = ''
     print("Non è stato possibile completare la richiesta")
 
 
 def login_user(stub, channel):
+    """Prompts for credentials and invokes the ``LoginUser`` RPC.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     global email
     email = input("Inserisci la tua email: ")
     password = input("Inserisci la tua password: ") 
@@ -126,11 +149,11 @@ def login_user(stub, channel):
             return
         
         except grpc.RpcError as err:
-            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED: # se è scaduto il timeout
+            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("\n############################################################")
                 print(f"Timeout superato, tentativo {attempt + 1} di {max_attempts}")
                 print("############################################################")
-                continue  # Prova un altro tentativo
+                continue
             
             elif err.code() == grpc.StatusCode.UNAVAILABLE:
                 print("Errore: server non disponibile")
@@ -145,12 +168,16 @@ def login_user(stub, channel):
 
 
 def update_user(stub, channel):
-    # questa funzione può essere chiamata solo dopo che l'utente si sarà loggato,
-    # quindi, chiederemo all'utente esclusivamente il nuovo ticker che vorrà seguire
+    """Prompts for a new ticker and invokes the ``UpdateUser`` RPC.
+
+    The function is intended to be called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     ticker = input("Inserisci il nuovo ticker: ")
 
-    # i metadati hanno la stessa struttura di quelli della registrazione e login, 
-    # con la differenza che qui l'email è quella già inizializzata (in fase di login o registrazione).
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -165,7 +192,7 @@ def update_user(stub, channel):
             return
         
         except grpc.RpcError as err:
-            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED: # se è scaduto il timeout
+            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("\n############################################################")
                 print(f"Timeout superato, tentativo {attempt + 1} di {max_attempts}")
                 print("############################################################")
@@ -184,7 +211,14 @@ def update_user(stub, channel):
 
 
 def delete_user(stub, channel):
-    # questa funzione può essere chiamata solo dopo che l'utente si sarà loggato...
+    """Invokes the ``DeleteUser`` RPC for the authenticated user.
+
+    On completion, the local authentication state is cleared.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     global email
     metadata = [
         ('user_id', email),
@@ -201,11 +235,11 @@ def delete_user(stub, channel):
             return
         
         except grpc.RpcError as err:
-            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED: # se è scaduto il timeout
+            if err.code() == grpc.StatusCode.DEADLINE_EXCEEDED:
                 print("\n############################################################")
                 print(f"Timeout superato, tentativo {attempt + 1} di {max_attempts}")
                 print("############################################################")
-                continue  # Prova un altro tentativo
+                continue
             
             elif err.code() == grpc.StatusCode.UNAVAILABLE:
                 print("Errore: server non disponibile")
@@ -219,8 +253,14 @@ def delete_user(stub, channel):
 
 
 def get_last_value(stub, channel):
-    # anche questa funzione verrà chiamata solo dopo che l'utente si sarà loggato
+    """Retrieves the latest stock value through ``GetLatestValue``.
 
+    Intended to be called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -256,9 +296,15 @@ def get_last_value(stub, channel):
 
 
 def calculate_average(stub, channel):
-    # anche questa può essere chiamata solo dopo che l'utente si sarà loggato..
+    """Computes the average of recent values through ``GetAverageValue``.
 
-    # metadati 
+    The number of values to aggregate is read interactively. Intended to be
+    called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -299,9 +345,14 @@ def calculate_average(stub, channel):
 
 
 def low_value_update(stub, channel):
-    # anche questa può essere chiamata solo dopo che l'utente si sarà loggato..
+    """Updates the lower alert threshold through ``UpdateLowValue``.
 
-    # metadati 
+    Intended to be called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -334,9 +385,14 @@ def low_value_update(stub, channel):
     print("Non è stato possibile completare la richiesta")
     
 def high_value_update(stub, channel):
-    # anche questa può essere chiamata solo dopo che l'utente si sarà loggato..
+    """Updates the upper alert threshold through ``UpdateHighValue``.
 
-    # metadati 
+    Intended to be called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -370,9 +426,14 @@ def high_value_update(stub, channel):
     print("Non è stato possibile completare la richiesta")
 
 def show_details(stub,channel):
-    # anche questa può essere chiamata solo dopo che l'utente si sarà loggato..
+    """Displays the user's ticker and thresholds through ``ShowDetails``.
 
-    # metadati 
+    Intended to be called only for authenticated users.
+
+    Args:
+        stub: gRPC stub for ``UserService``.
+        channel: Underlying gRPC channel, used for reconnection handling.
+    """
     metadata = [
         ('user_id', email),
         ('request_id', str(uuid.uuid4())) 
@@ -405,15 +466,15 @@ def show_details(stub,channel):
     print("Non è stato possibile completare la richiesta")
 
 
-#############################################################################
-
 def initial_menu():
+    """Prints the menu shown to unauthenticated users."""
     print("\nMenu:")
     print("1. Registrazione Utente")
     print("2. Login Utente")
     print("0. Esci")
 
 def logged_menu():
+    """Prints the menu shown to authenticated users."""
     print(f"\nAccount: {email}")
     print("Menu:")
     print("1. Aggiorna ticker seguito")
@@ -427,50 +488,50 @@ def logged_menu():
 
 
 def wait_for_server(channel, retry_interval=5, max_retries=20):
-    """
-    Attende che il server gRPC sia disponibile, controllando periodicamente lo stato del canale.
+    """Blocks until the gRPC channel is ready or the retry budget is exhausted.
 
-    Spiegazione dei parametri:
-    - channel: Il canale gRPC.
-    - retry_interval: Intervallo (in secondi) tra i tentativi di riconnessione.
-    - max_retries: Numero massimo di tentativi di riconnessione prima di terminare il programma.
+    Args:
+        channel: gRPC channel to monitor.
+        retry_interval: Delay in seconds between reconnection attempts.
+        max_retries: Maximum number of reconnection attempts before the client
+            terminates with exit code ``1``.
     """
     retry_count = 0
     print("\nConnessione al server...")
     while retry_count < max_retries:
         try:
-            # Prova a connettersi al server
             grpc.channel_ready_future(channel).result(timeout=10)
             print("Connesso al server!")
-            return  # Esce dal loop se la connessione è stabilita
+            return
         except grpc.FutureTimeoutError:
             retry_count += 1
             print(f"Connessione al server fallita. Tentativo {retry_count}/{max_retries} di riconnessione...")
             time.sleep(retry_interval)
 
-    # Se il limite di tentativi è raggiunto, termina il programma
+    # Exhausted reconnection attempts.
     print(f"Impossibile connettersi al server dopo {max_retries} tentativi. Si prega di riprovare più tardi.")
-    exit(1)  # Termina il programma
+    exit(1)
 
 
 def run(port):
+    """Starts the interactive client loop.
+
+    Args:
+        port: Local port forwarded to the Kubernetes ``grpc-server-service``.
+            The value is typically the gRPC endpoint returned by
+            ``minikube service grpc-server-service --url``.
+    """
     global email
-    # Connessione al server gRPC in ascolto sulla porta 50051
-    # Cambiare l'indirizzo opportunamente (con quello generato da minikube per il tunnel).
-    # NB: è il primo dei due endpoint restituiti da minikube service grpc-server-service --url
-    
     server_endpoint = f'127.0.0.1:{port}'
     with grpc.insecure_channel(server_endpoint) as channel:
 
-        # Attende che il server sia disponibile
         wait_for_server(channel)
-     
-        # Crea uno stub per il servizio UserService
+
         stub = usermanagement_pb2_grpc.UserServiceStub(channel)
 
         while True:
             try:
-                # Mostra il menu e ottiene la scelta dell'utente
+                # Dispatch the user's selection to the appropriate RPC helper.
                 if len(email) == 0:
                     initial_menu()
                     choice = input("Scegli un'opzione: ")
@@ -506,7 +567,7 @@ def run(port):
                     else:
                         print("Opzione non valida, riprova.")
             except KeyboardInterrupt:
-                # Shutdown on user interruption (Ctrl+C)
+                # Graceful shutdown on Ctrl+C.
                 print("\nChiusura client...")
                 break
 
@@ -516,5 +577,4 @@ if __name__ == '__main__':
     parser.add_argument('port', type=int, help="Numero della porta del server gRPC")
     args = parser.parse_args()
 
-    # Chiama la funzione run passando la porta
     run(args.port)

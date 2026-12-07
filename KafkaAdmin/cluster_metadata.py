@@ -1,9 +1,17 @@
+"""Kafka cluster metadata inspection entry point.
+
+On startup the module creates the required topics if they are missing, prints
+topic details and then logs broker, topic, partition, replica and ISR metadata
+every two minutes.
+"""
+
 from confluent_kafka.admin import AdminClient
 from confluent_kafka import KafkaException
-import time 
+import time
 import create_topic as ct
 import logging
-# Configurazione del logger
+
+# Logger configuration.
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
@@ -12,12 +20,13 @@ from confluent_kafka.admin import AdminClient, KafkaException
 import logging
 import create_topic as ct
 
-# Configurazione del logger
+# Logger configuration.
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+
 def get_metadata():
-    """Recupera e stampa i metadati del cluster Kafka."""
+    """Retrieves and logs broker and topic metadata from the Kafka cluster."""
     admin_client = AdminClient({'bootstrap.servers': ','.join(ct.bootstrap_servers)})
     try:
         logger.info("Recupero dei metadati dal cluster Kafka...")

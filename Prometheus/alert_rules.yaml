@@ -1,14 +1,14 @@
-# instance = indirizzo (IP + PORTA) della risorsa da cui Prometheus raccoglie la metrica
+# The "instance" label identifies the IP address and port of the scraped target.
 
 groups:
 - name: server-metrics-alert
   rules:
-  - alert: HighResponseTimePerRequest   # nome associato all'allerta
-    expr: histogram_quantile(0.8, rate(response_time_seconds_bucket[10m])) > 2  # condizione che attiva l'avviso 
-    for: 0m    # L'allerta passa dallo stato 'pending' a 'firing' solo se la condizione rimane vera per almeno...
-    labels:     # Etichette associate all'allerta
-      severity: warning      
-    annotations:                          # Informazioni aggiuntive
+  - alert: HighResponseTimePerRequest
+    expr: histogram_quantile(0.8, rate(response_time_seconds_bucket[10m])) > 2
+    for: 0m    # Time the condition must hold before the alert fires.
+    labels:
+      severity: warning
+    annotations:
       summary: "Elevato tempo di riposta per una richiesta sull'hostname: {{ $labels.hostname}}."
       description: "L'80° percentile della latenza di risposta del server ha superato i 2 secondi negli ultimi 10 minuti."
     

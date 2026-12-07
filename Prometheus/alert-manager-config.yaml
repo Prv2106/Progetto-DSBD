@@ -3,7 +3,7 @@ global:
   smtp_from: "alertmanager@mailo.com"
   smtp_auth_username: "alertmanager@mailo.com"
   smtp_auth_password: "Progetto0921"
-  smtp_require_tls: false  # Disabilita l'obbligo di TLS
+  smtp_require_tls: false  # Disables the mandatory TLS requirement.
 
 route:
   receiver: "email-notifications"

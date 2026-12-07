@@ -1,3 +1,15 @@
+"""Stock data collection service.
+
+The collector periodically reads the distinct tickers followed by registered
+users from MySQL, retrieves the latest price from Yahoo Finance through a
+circuit breaker, stores the value in EUR and publishes an invalidation message
+to the ``to-alert-system`` Kafka topic.
+
+Each cycle also removes samples for tickers that are no longer followed and
+keeps at most ``maximum_occurrences`` rows per ticker. Prometheus metrics are
+exposed on port ``9999``.
+"""
+
 import pymysql
 from datetime import datetime
 import time
@@ -14,129 +26,160 @@ from create_topic import bootstrap_servers
 import metrics
 
 
-tz = pytz.timezone('Europe/Rome') 
+tz = pytz.timezone('Europe/Rome')
 
-# Configurazione del logger
+# Logger configuration.
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-# creiamo un'istanza del Circuit Breaker
+# Circuit breaker protecting calls to the external market-data API.
 circuit_breaker = CircuitBreaker(f_threshold = 3, r_timeout= 20)
-maximum_occurrences = 200 # numero max di entry nella tabella Data per ciascun ticker
-last_tickers = [] # lista dei ticker recuperati all'iterazione precedente
+maximum_occurrences = 200  # Maximum number of Data rows retained per ticker.
+last_tickers = []  # Tickers observed during the previous iteration.
 
 
-# configurazione produttore
+# Kafka producer configuration.
 producer_config = {
-    'bootstrap.servers': ','.join(bootstrap_servers), 
-    'acks': 'all', 
-    'linger.ms': 0, # tempo max (ms) che aspetta prima di inviare i messaggi accumulati nel buffer. Se 0, vengono inviati immediatamente.
+    'bootstrap.servers': ','.join(bootstrap_servers),
+    'acks': 'all',
+    'linger.ms': 0,  # Buffer messages for at most 0 ms before sending.
     'compression.type': 'gzip',
-    'max.in.flight.requests.per.connection': 1,  
+    'max.in.flight.requests.per.connection': 1,
     'retries': 3 ,
-}  
+}
 
-out_topic = 'to-alert-system'  
+out_topic = 'to-alert-system'
 
 
-# Funzione per recuperare l'ultimo valore del ticker da Yahoo! Finance
 def fetch_yfinance_data(ticker):
-    try:    
+    """Fetches the latest closing price for a ticker from Yahoo Finance.
+
+    An empty response, typically caused by an invalid ticker symbol, is treated
+    as a soft error and returns ``0`` so that it does not trip the circuit
+    breaker. Prices are converted from USD to EUR using a fixed exchange rate.
+
+    Args:
+        ticker: Stock ticker symbol.
+
+    Returns:
+        The closing price in EUR, or ``0`` when no data is available.
+
+    Raises:
+        Exception: When the external API call fails for a reason other than an
+            empty result.
+    """
+    try:
         stock = yf.Ticker(ticker)
 
-        # Otteniamo i dati storici dell'oggetto ticker per 1 giorno
+        # Retrieve the last day of historical data.
         data = stock.history(period="1d")
-        
-        """
-        dato che non abbiamo gestito la validazione del ticker passato dall'utente, abbiamo scelto di 
-        considerare una risposta vuota (dovuta ad esempio dall'inserimento di un ticker non valido) come un soft error, 
-        in modo da non causare l'apertura del circuito in questo tipo di situazione       
-        """
-        if data.empty: 
-            return 0 
-       
-        """
-        Viene estratto il valore del prezzo di chiusura (Close) del primo (e unico) giorno nel DataFrame data. 
-        La funzione .iloc[0] restituisce il primo valore nella colonna "Close", che è il prezzo di chiusura per il giorno richiesto.
-        """
+
+        # Invalid tickers produce an empty data frame; treat this as a soft
+        # error rather than a circuit-breaker failure.
+        if data.empty:
+            return 0
+
+        # The first row contains the closing price for the requested day.
         closing_price_usd = data['Close'].iloc[0]
-            
-        # Cambio USD-EUR
+
+        # USD to EUR conversion.
         usd_to_eur_rate = 0.9
         closing_price_eur = closing_price_usd * usd_to_eur_rate
 
-        # --> aggiorniamo la metrica relativa al numero di richieste verso yahoo finance
         metrics.request_to_yf.labels(uservice="data-collector", hostname=metrics.HOSTNAME).inc()
-            
+
         return closing_price_eur
-            
+
     except Exception as e:
-        # Gestione di errori generici (es. problemi di rete, API non raggiungibile)
+        # Network failures or an unreachable API are treated as hard errors.
         logger.error(f"Errore critico durante l'elaborazione del ticker {ticker}: {e}")
-        raise Exception(f"Errore, codice di errore: {e}") 
+        raise Exception(f"Errore, codice di errore: {e}")
 
 
-# funzione che si occupa di recuperare la lista dei ticker dalla tabella Users del database
 def fetch_ticker_from_db(conn):
+    """Returns the distinct tickers followed by registered users.
+
+    Args:
+        conn: Open MySQL connection.
+
+    Returns:
+        A list of ticker symbols; an empty list is returned when the query
+        fails or no users are registered.
+    """
     try:
         service = query_service.QueryService()
         result = service.handle_get_distinct_users_ticker(query_service.GetDistinctUsersTickerQuery(conn))
-        if not result:  # condizione di lista vuota
+        if not result:
             return []
-        return result     
-        
+        return result
+
     except Exception as e:
         logger.error(f"data_collector: Errore durante il recupero dei ticker dal db, codice di errore: {e}")
         return []
 
+
 def delivery_report(err, msg, start_time):
-    end_time = time.perf_counter()  # Tempo finale
+    """Kafka delivery callback that records end-to-end production latency.
+
+    Args:
+        err: Delivery error reported by the producer, or ``None`` on success.
+        msg: Delivered Kafka message.
+        start_time: ``time.perf_counter()`` value captured before producing the
+            message.
+    """
+    end_time = time.perf_counter()
     if err is not None:
         logger.error(f"delivery_report: Errore nella consegna del messaggio: {err}")
     else:
-        latency = end_time - start_time  # Calcola latenza in secondi
-        # --> osserviamo il valore della latenza
+        latency = end_time - start_time
         metrics.production_latency.labels(uservice=metrics.APP_NAME, hostname=metrics.HOSTNAME).observe(latency)
         logger.info(f"delivery_report: Messaggio consegnato con successo al topic {msg.topic()} "
                     f"nella partizione {msg.partition()} con latenza {latency:.3f}s")
 
 
 def data_collector():
+    """Runs the collection loop indefinitely.
+
+    The loop period is 2 minutes for the first 300 cycles and 1 hour
+    afterwards. Each iteration opens a fresh database connection, prunes stale
+    tickers, collects fresh prices and publishes a Kafka invalidation message.
+    Recoverable errors are logged and the loop continues with the next cycle.
+    """
     global last_tickers
     global start_time
-    request_count = 0 # contatore per gestire la velocità delle richieste
-    
+    request_count = 0  # Controls the polling interval.
+
     while True:
-        
+
         if request_count > 300:
-            time.sleep(3600) # aggiorna ogni ora
-        elif request_count <1: # All'avvio esegue subito un ciclo
+            time.sleep(3600)  # Poll every hour.
+        elif request_count <1:
+            # Execute the first cycle immediately.
             pass
         else:
-            time.sleep(120) # aggiorna ogni 2 min
+            time.sleep(120)  # Poll every 2 minutes.
         logger.info(f">>>>>>>>>>>>>>>>>>>>>>>>> Ciclo {request_count + 1}:")
-        
+
         request_count += 1
-        
+
         try:
             logger.info("data_collector: Tentativo di connessione al database...")
-            # Apriamo una nuova connessione ad ogni ciclo
-            with pymysql.connect(**db_config.db_config) as conn: 
+            # A new connection is opened for every cycle.
+            with pymysql.connect(**db_config.db_config) as conn:
                 logger.info("data_collector: Connessione al database riuscita")
 
-                # Otteniamo i ticker dalla tabella Users
                 tickers = fetch_ticker_from_db(conn)
                 logger.info(f"data_collector: Lista dei Ticker recuperati: {tickers}")
 
-                if not tickers:  # lista vuota
+                if not tickers:
                     logger.info("data_collector: Nessun ticker trovato nella tabella Users")
                     last_tickers.clear()
-                    continue # riproviamo
+                    continue
 
-                ############### Eliminazione dei ticker inutilizzati 
-                for ticker in last_tickers:  # Confronta i ticker precedenti con quelli attuali
-                    if ticker not in tickers:  # Ticker obsoleti
+                # Remove data belonging to tickers that are no longer followed.
+                for ticker in last_tickers:
+                    if ticker not in tickers:
                         try:
                             service = command_service.CommandService()
                             service.handle_delete_tickers(command_service.DeleteTickerCommand(ticker,conn))
@@ -144,77 +187,63 @@ def data_collector():
                         except pymysql.MySQLError as e:
                             logger.error(f"data_collector: Errore durante l'eliminazione del ticker '{ticker}': {e}")
                             continue
-            
-                # Aggiorna last_tickers con la lista attuale
+
                 last_tickers = tickers[:]
 
-                # --> settiamo la metrica
                 metrics.monitored_tickers.labels(uservice=metrics.APP_NAME, hostname=metrics.HOSTNAME).set(len(last_tickers))
 
-
-                ############### Inserimento degli ultimi valori per i ticker
+                # Insert the latest value for every ticker.
                 for ticker in tickers:
                     try:
-                        # Richiede i dati al Circuit Breaker
                         price_in_eur = circuit_breaker.call(fetch_yfinance_data, ticker)
-                    
-                    except CircuitBreakerOpenException as e:
-                        # Eccezione sollevata quando il Circuit Breaker è nello stato "OPEN"
-                        logger.error(f"{e}")
-                        continue  # Continuiamo con il prossimo ticker
-                    except Exception as e:
-                        # Altri tipi di eccezione (es. server fallisce)
-                        logger.error(f"{e}")
-                        continue  # Continuiamo con il prossimo ticker
 
-                    # Otteniamo il timestamp corrente
+                    except CircuitBreakerOpenException as e:
+                        logger.error(f"{e}")
+                        continue
+                    except Exception as e:
+                        logger.error(f"{e}")
+                        continue
+
                     timestamp = datetime.now(tz)
 
                     try:
-                        # Inseriamo i dati nel database
                         service = command_service.CommandService()
                         service.handle_insert_tickers(command_service.InsertTickerCommand(timestamp,ticker,price_in_eur,conn))
 
-                        # Contiamo le occorrenze presenti per un dato ticker
                         service = query_service.QueryService()
                         count = service.handle_get_entry_count_by_ticker(query_service.GetEntryCountByTickerQuery(ticker,conn))
-                    
-                        # Se ci sono più di maximum_occurrences, eliminiamo la più vecchia
+
+                        # Enforce the per-ticker retention limit.
                         if count > maximum_occurrences:
                             service = command_service.QueryService()
                             service.handle_delete_old_entries_by_ticker(command_service.DeleteOldEntryByTickerCommand(ticker,conn))
-                        
+
                         logger.info(f"data_collector: Ticker '{ticker}' aggiornato con successo, prezzo in uscita -> {price_in_eur:.2f} ({datetime.now(tz)})")
 
                     except pymysql.MySQLError as e:
-                        # Gestione degli errori MySQL
                         logger.info(f"data_collector: Errore nelle query al database... Codice di errore: {e}")
-                        continue  # Continuiamo con il prossimo ticker
-                
-                
-                # Produciamo il messaggio per Kafka
-                start_time = time.perf_counter()  # Tempo iniziale
-                time.sleep(4) # per testare l'alert
+                        continue
+
+                # Publish an invalidation message for the alert pipeline.
+                start_time = time.perf_counter()
+                time.sleep(4)  # Artificial delay used to exercise the alerting path.
                 producer.produce(out_topic, json.dumps(f"database aggiornato: {datetime.now(tz)}"), callback=lambda err, msg: delivery_report(err, msg, start_time))
-                producer.flush()  
+                producer.flush()
                 logger.info(f"data_collector: Messaggio prodotto {datetime.now(tz)}")
-                
+
         except pymysql.MySQLError as e:
-            # Gestione degli errori durante la connessione al database
             logger.error(f"data_collector: Tentativo di connessione al database fallito, codice di errore: {e}")
             continue
 
         except Exception as e:
-            # Gestione generica degli errori
             logger.error(f"data_collector: Errore generico: {e}")
             continue
 
 
 if __name__ == "__main__":
-    # Start the Prometheus HTTP server on port 9999
+    # Expose Prometheus metrics for scraping.
     metrics.prometheus_client.start_http_server(9999)
     logger.info(f"Le metriche relative al Data Collector sono disponibili sull'interfaccia web di Prometheus")
-
 
     logger.info("data_collector: start...")
     time.sleep(30)

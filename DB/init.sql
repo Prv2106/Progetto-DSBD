@@ -1,4 +1,6 @@
--- init.sql
+-- Initial schema and seed data for the DSBD project database.
+-- The script is executed automatically by the MySQL container entrypoint when
+-- the data directory is initialized for the first time.
 
 CREATE TABLE IF NOT EXISTS Users (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -18,7 +20,7 @@ CREATE TABLE IF NOT EXISTS Data (
 
 
 
--- Inserimenti per AAPL
+-- Seed samples for AAPL.
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:58:12', 'AAPL', 200);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:02:02', 'AAPL', 201);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:03:24', 'AAPL', 202);
@@ -30,7 +32,7 @@ INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:03:20',
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:58:05', 'AAPL', 223.32);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:58:07', 'AAPL', 223.32);
 
--- Inserimenti per AMZN
+-- Seed samples for AMZN.
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:59:34', 'AMZN', 190);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:59:31', 'AMZN', 191);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:02:28', 'AMZN', 192);
@@ -42,7 +44,7 @@ INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:01:19',
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:58:49', 'AMZN', 204.71);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:01:15', 'AMZN', 204.71);
 
--- Inserimenti per GOOG
+-- Seed samples for GOOG.
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:04:45', 'GOOG', 150);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:04:51', 'GOOG', 160);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:04:02', 'GOOG', 148);
@@ -54,7 +56,7 @@ INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:02:46',
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:01:33', 'GOOG', 172.24);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 19:04:49', 'GOOG', 172.24);
 
--- Inserimenti per TSLA
+-- Seed samples for TSLA.
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:57:05', 'TSLA', 300.61);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:58:04', 'TSLA', 396.61);
 INSERT INTO Data (timestamp, ticker, valore_euro) VALUES ('2024-12-15 18:57:17', 'TSLA', 392.61);

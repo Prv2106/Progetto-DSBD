@@ -2,33 +2,33 @@
 apiVersion: apps/v1
 kind: Deployment
 
-metadata: # qui indichiamo i nomi e i labels associati al'oggetto Deploy
+metadata: # Deployment name and labels.
   name: prometheus-deployment
   labels:
     app: prometheus
 
-spec: 
+spec:
   replicas: 1
-  selector: # sotto vi sono i POD che verranno gestiti dal Deployment
-    matchLabels: 
+  selector: # Pods managed by this Deployment.
+    matchLabels:
       app: prometheus
-  template: # modello a partire dal quale vengono creati i POD
-    metadata: 
+  template: # Pod template.
+    metadata:
       labels:
         app: prometheus
-    spec: 
+    spec:
       initContainers:
         - name: init-container
-          image: busybox 
-          command: ['sh', '-c', 'until nc -zv data-collector-service 9999 && nc -zv grpc-server-service 9999; do echo "Waiting for services..."; sleep 2; done'] 
+          image: busybox
+          command: ['sh', '-c', 'until nc -zv data-collector-service 9999 && nc -zv grpc-server-service 9999; do echo "Waiting for services..."; sleep 2; done']
       containers:
         - name: prometheus-container
-          image: alberto2106/prometheus:v1 
+          image: alberto2106/prometheus:v1
           ports:
             - containerPort: 9090
           volumeMounts:
           - name: prometheus-data-volume
-            mountPath: /prometheus # Monta il volume persistente
+            mountPath: /prometheus # Mount point for the persistent volume.
           securityContext:
             runAsUser: 0
             runAsGroup: 0
@@ -49,14 +49,14 @@ metadata:
 
 spec:
   type: NodePort
-  selector: # Si abbina ai Pod usando le stesse label del Deployment
+  selector: # Matches Pods through the Deployment labels.
     app: prometheus
   ports:
     - name: prometheus-ports
       protocol: TCP
-      port: 9090       # Porta del service (internamente visibile ai client)
-      targetPort: 9090 # Porta dal container del Pod
-      nodePort: 30120   # Porta del nodo (esterna al cluster)
+      port: 9090       # Service port exposed inside the cluster.
+      targetPort: 9090 # Container port.
+      nodePort: 30120   # Node port exposed outside the cluster.
 
 
 ---
@@ -70,11 +70,11 @@ metadata:
 spec:
   storageClassName: standard
   capacity:
-    storage: 10Gi 
+    storage: 10Gi
   accessModes:
-    - ReadWriteOnce 
-  hostPath: # Usa lo storage locale del nodo 
-    path: /data/prometheus # Percorso sul nodo
+    - ReadWriteOnce
+  hostPath: # Local node storage.
+    path: /data/prometheus # Path on the host node.
     type: DirectoryOrCreate
 
 ---
@@ -92,4 +92,4 @@ spec:
   resources:
     requests:
       storage: 10Gi
-  volumeName: prometheus-data-pv # Associamo il PVC al PV specifico (sopra)
+  volumeName: prometheus-data-pv # Binds the PVC to the PersistentVolume above.

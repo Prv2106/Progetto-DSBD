@@ -1,98 +1,513 @@
-**HOMEWORK 3 \- Distributed Systems and Big Data**  
-**UniCT \- Anno Accademico 2024/2025**
+# DSBD Stock Alert Platform
 
-# **DESCRIZIONE DEL SISTEMA**
+A distributed stock-tracking and alerting platform built for the **Distributed Systems and Big Data** course at the **University of Catania** (Academic Year 2024/2025, Homework 3).
 
-Il progetto estende l'architettura esistente introducendo la migrazione a k8s, insieme ad un meccanismo di white-box monitoring con Prometheus per quanto riguarda i 2 microservizi Data Collector e gRPC Server. 
+The system combines a gRPC user service, a CQRS persistence layer, a Kafka-based alert pipeline, Redis response caching, Prometheus monitoring and a Kubernetes deployment. Registered users follow a stock ticker, define optional price thresholds and receive email notifications when the latest value crosses a configured threshold.
 
-In particolare, il cluster Kubernetes è stato testato attraverso Minikube e consiste in un insieme di oggetti di tipo Deployment, Service, PersistentVolumeClaim e PersistentVolume.
+---
 
-Per quanto concerne il monitoraggio del Server, sono state scelte delle metriche che permettono l’analisi della latenza delle risposte, del carico totale, delle richieste completate con successo, dei tentativi di login falliti (per possibili problemi di sicurezza) e dell’efficacia della cache.  
-Per il Data Collector, invece, le metriche si focalizzano sul monitoraggio del numero dei ticker seguiti dagli utenti, sulla latenza nella produzione di messaggi verso il topic e sul carico di richieste verso il servizio esterno di Yahoo Finance.
+## Overview
 
-In aggiunta al monitoraggio delle metriche, è stato implementato il componente di Prometheus Alert Manager, configurato per inviare notifiche email in risposta a specifici eventi o soglie critiche. Questa scelta consente di garantire un monitoraggio proattivo del sistema, permettendo interventi tempestivi in caso di anomalie e migliorando la resilienza complessiva dell'infrastruttura.
+The platform is composed of independent services that communicate through synchronous gRPC calls and asynchronous Kafka topics.
 
-# **SCELTE PROGETTUALI**
-**![photo_2025-01-06_12-59-28](https://github.com/user-attachments/assets/6266ae11-1e20-47f5-89f5-09a37fa78156)**
+### Key features
 
+- **User management over gRPC** with registration, login, account deletion, ticker updates and threshold management.
+- **CQRS separation** between write commands (`CQRS/command_service.py`) and read queries (`CQRS/query_service.py`).
+- **Redis response cache** keyed by request and user identifiers to provide at-most-once request processing across server replicas.
+- **Automated market data collection** from Yahoo Finance with a thread-safe circuit breaker protecting the external API.
+- **Kafka alert pipeline** with three replicated brokers, ZooKeeper coordination and two topics: `to-alert-system` and `to-notifier`.
+- **Email notifications** delivered through SMTP with STARTTLS.
+- **White-box monitoring** with Prometheus metrics, alert rules and Alertmanager email notifications.
+- **Kubernetes-native deployment** using Deployments, Services, PersistentVolumes, PersistentVolumeClaims and ordered startup through `initContainers`.
 
+### Reference diagrams
 
-Alcuni microservizi sono stati containerizzati utilizzando immagini Docker personalizzate, definite tramite Dockerfile specifici. Queste immagini, pubblicate su Docker Hub, permettono un controllo granulare sulle configurazioni dei container, assicurando una maggiore sicurezza e facilitandone il riutilizzo.. 
+Original diagrams from the course submission:
 
-Per ottimizzare la fase di inizializzazione del cluster Kubernetes, sono stati adottati accorgimenti riguardo la gestione dei volumi persistenti. Nello specifico, è stato scelto di dichiarare esplicitamente i Persistent Volumes (PV), associandoli manualmente ai Persistent Volume Claims (PVC) tramite il campo volumeName. Questo approccio previene errori di *provisioning* e, al contempo, assicura che i volumi soddisfino i requisiti. 
+![Original project diagram](https://github.com/user-attachments/assets/6266ae11-1e20-47f5-89f5-09a37fa78156)
 
-Relativamente al  monitoraggio, sono stati utilizzati tre tipi di metriche principali: Histogram, Gauge e Counter, ognuna scelta in base alla natura del dato da misurare. Le metriche di tipo Histogram (response\_time\_seconds e production\_latency) sono state adottate per analizzare la distribuzione di valori continui, come la latenza di risposta o la latenza di produzione, permettendo un monitoraggio su intervalli di tempo definiti. Quelle di tipo Gauge (cache\_size e monitored\_tickers) sono state utilizzate per tenere traccia di valori che possono fluttuare nel tempo, come il numero di entry nella cache o il numero di ticker monitorati nel database. Infine, le metriche Counter (request\_total, success\_request, e request\_to\_yf) misurano valori cumulativi, ideali per conteggiare eventi come richieste ricevute, successi o fallimenti di login.
+![Original monitoring diagram](https://github.com/user-attachments/assets/e830963e-f103-4e7e-9f74-1236294534c3)
 
-Tutte le metriche posseggono delle *labels* che aggiungono un contesto ai dati raccolti, consentendo di individuare rapidamente i componenti, le funzioni o i nodi che richiedono attenzione.
+---
 
-Infine, le regole di allerta scelte permettono di identificare anomalie e problemi di performance nei microservizi. Per il Server, vengono generati avvisi relativamente alla latenza di risposta quando l’80° percentile supera i 2 secondi in un intervallo di 10 minuti (almeno il 20% delle latenze misurate in quell’intervallo supera i 2 secondi) o quando si rilevano aumenti anomali nei fallimenti di login, segnalando potenziali attacchi. Per il Data Collector, invece, altre regole controllano la variazione nel numero di ticker monitorati, attivando notifiche in caso di cali significativi, e analizzano la latenza nella produzione (kafka) di messaggi.
+## System Architecture
 
-# **DETTAGLI IMPLEMENTATIVI:**
+### Components
 
-* **Kubernetes**  
-  * **Controllo sul primo avvio del cluster**: è stata utilizzata la chiave initContainers (negli oggetti Deployment), la quale svolge un ruolo fondamentale nel garantire l’ordine nell'avvio dei microservizi all'interno di un cluster.   
-    * Gli initContainers sono container eseguiti prima di quelli principali definiti in un Pod e sono stati adoperati nei microservizi che necessitano dell’esecuzione di altri prima di avviarsi.   
-      * Per implementare questo meccanismo di attesa, è stata utilizzata un’immagine leggera come *busybox*, contenente uno script shell che sfrutta lo strumento di connessione *netcat* per verificare la disponibilità della porta associata al Service del Deployment da attendere.   
-        * Il controllo viene ripetuto ciclicamente fino a quando il servizio richiesto non diventa disponibile, garantendo così un avvio ordinato e sincronizzato dei microservizi.  
-      * Microservizi che “attendono”:  
-        * I brokers kafka attendono Zookeeper perché quest’ultimo è responsabile di gestire la configurazione del cluster e di coordinare le operazioni dei broker (elezione del controller ecc.)  
-        * Data collector, Alert notifier, Alert system e Kafka Admin aspettano uno dei 3 broker poiché, senza uno attivo, non possono inviare, ricevere o gestire i messaggi e né configurare i topic richiesti. Pertanto, la disponibilità di almeno un broker garantisce che la pipeline di dati tra i microservizi sia attiva e funzionante.  
-        * Prometheus attende il Data Collector ed il Server perché deve accedere agli endpoint delle metriche esposti da questi microservizi per avviare il monitoraggio.  
-        * Il Server attende il Database MySQL poiché senza questo disponibile non può elaborare richieste che richiedono accesso ai dati.  
-      * Alla luce di quanto si è configurato, nel test con minikube, si è ottenuto il seguente ordine di avvio:  
-1. Alert manager  
-2. Redis  
-3. MySQL  
-4. Zookeeper  
-5. Brokers Kafka  
-6. Server  
-7. Alert system  
-8. Alert notifier  
-9. Data collector  
+| Component | Directory | Responsibility |
+|---|---|---|
+| gRPC server | `gRPC/` | Exposes `UserService`, enforces validation, caches responses in Redis and exports metrics on port `9999`. |
+| CLI client | `gRPC/client.py` | Interactive client with retry and reconnection handling. |
+| CQRS command service | `CQRS/command_service.py` | Validates and executes write operations against MySQL. |
+| CQRS query service | `CQRS/query_service.py` | Executes read queries against MySQL. |
+| Data collector | `DataCollector/` | Polls Yahoo Finance, stores EUR prices, prunes stale data and publishes invalidation events. |
+| Circuit breaker | `CircuitBreaker/` | Guards external calls with a CLOSED/OPEN/HALF_OPEN state machine. |
+| Alert system | `AlertSystem/` | Scans the database for threshold crossings and publishes notifications. |
+| Alert notifier | `AlertNotifierSystem/` | Sends deduplicated email notifications through SMTP. |
+| Kafka administration | `KafkaAdmin/` | Creates topics and reports cluster metadata. |
+| Database | `DB/` | MySQL schema, seed data and shared connection settings. |
+| Monitoring | `Prometheus/` | Scrape configuration, alert rules and Alertmanager routing. |
+| Kubernetes manifests | `Manifests/` | Deployments, Services, PersistentVolumes and PersistentVolumeClaims. |
+
+### Architecture diagram
+
+```mermaid
+graph TD
+    Client["Python CLI Client"]
+    Server["gRPC User Service"]
+    Redis["Redis Cache"]
+    MySQL["MySQL"]
+    Collector["Data Collector"]
+    Breaker["Circuit Breaker"]
+    Yahoo["Yahoo Finance API"]
+    Kafka["Kafka Cluster"]
+    ZK["ZooKeeper"]
+    AlertSystem["Alert System"]
+    Notifier["Email Notifier"]
+    SMTP["SMTP Server"]
+    Prom["Prometheus"]
+    AM["Alertmanager"]
+    Mail["Email Recipient"]
+
+    Client -->|"user and stock RPCs"| Server
+    Server <-->|"response cache"| Redis
+    Server <-->|"CQRS reads and writes"| MySQL
+    Collector -->|"ticker registry"| MySQL
+    Collector -->|"guarded HTTP calls"| Breaker
+    Breaker -->|"market data"| Yahoo
+    Collector -->|"to-alert-system"| Kafka
+    Kafka -->|"invalidation event"| AlertSystem
+    AlertSystem -->|"threshold scan"| MySQL
+    AlertSystem -->|"to-notifier"| Kafka
+    Kafka -->|"alert messages"| Notifier
+    Notifier -->|"SMTP over TLS"| SMTP
+    SMTP -->|"email"| Mail
+    ZK --- Kafka
+    Prom -->|"scrape port 9999"| Server
+    Prom -->|"scrape port 9999"| Collector
+    Prom -->|"firing alerts"| AM
+    AM -->|"notifications"| SMTP
+```
+
+### gRPC request lifecycle
+
+Every RPC first checks Redis using the `request_id` and `user_id` metadata supplied by the client. Cache hits return the original response, while cache misses execute the operation, persist the result and update the cache.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as CLI Client
+    participant Server as gRPC Server
+    participant Cache as Redis
+    participant DB as MySQL
+
+    Client->>Server: RPC call with user_id and request_id metadata
+    Server->>Cache: HGET request_id user_id
+    alt Cached response exists
+        Cache-->>Server: Serialized response
+        Server-->>Client: Cached UserResponse
+    else Cache miss
+        Server->>DB: Execute CQRS command or query
+        DB-->>Server: Result or database error
+        Server->>Cache: HSET request_id user_id response
+        Server-->>Client: Fresh UserResponse
+    end
+```
+
+### Alert pipeline
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant DC as Data Collector
+    participant DB as MySQL
+    participant Kafka as Kafka Cluster
+    participant AS as Alert System
+    participant N as Email Notifier
+    participant SMTP as SMTP Server
+
+    DC->>DB: Insert price samples
+    DC->>Kafka: Publish to to-alert-system
+    Kafka-->>AS: Deliver invalidation event
+    AS->>DB: Select users with crossed thresholds
+    DB-->>AS: Matching profiles
+    AS->>Kafka: Publish to to-notifier
+    Kafka-->>N: Deliver alert batch
+    N->>N: Deduplicate through in-memory cache
+    N->>SMTP: STARTTLS login and send email
+```
+
+### Design decisions
+
+- **CQRS:** commands and queries are encapsulated as dedicated objects, keeping SQL statements close to their validation rules.
+- **At-most-once processing:** the gRPC server stores serialized responses in Redis under `(request_id, user_id)`; retries from the client therefore return the original response.
+- **Circuit breaker:** the data collector and the notifier protect external dependencies (Yahoo Finance and SMTP) with failure thresholds and recovery timeouts.
+- **Kafka delivery semantics:** consumers disable automatic commits and commit offsets synchronously after successful processing; the notifier processes messages in batches of ten.
+- **Ordered startup:** Kubernetes `initContainers` wait for MySQL, ZooKeeper or at least one Kafka broker through `netcat` probes.
+- **Persistent storage:** MySQL, ZooKeeper, Prometheus and Alertmanager use explicitly bound PersistentVolumes with `hostPath` storage suitable for Minikube.
+- **Threshold convention:** `-1` disables a threshold, values in `[0, 1)` are rejected, and `high_value` must be greater than `low_value` when both are positive.
+
+### Repository structure
+
+```text
+Progetto-DSBD/
+├── AlertNotifierSystem/
+│   ├── dockerfile-notifier          # Email notifier container image
+│   ├── email_config.py              # SMTP host and credentials
+│   └── notifier.py                  # Kafka consumer and email sender
+├── AlertSystem/
+│   ├── alert_system.py              # Threshold scan and notification producer
+│   └── dockerfile-alertsystem       # Alert system container image
+├── CQRS/
+│   ├── command_service.py           # Write-side commands and validation
+│   └── query_service.py             # Read-side queries
+├── CircuitBreaker/
+│   └── circuit_breaker.py           # Thread-safe circuit breaker
+├── DataCollector/
+│   ├── data_collector.py            # Market data collection loop
+│   ├── dockerfile-datacollector     # Data collector container image
+│   ├── metrics.py                   # Data collector Prometheus metrics
+│   └── requirements.txt             # Python dependencies
+├── DB/
+│   ├── db_config.py                 # Shared MySQL connection settings
+│   ├── dockerfile-mysql             # MySQL image with initialization
+│   └── init.sql                     # Schema and seed data
+├── gRPC/
+│   ├── client.py                    # Interactive gRPC client
+│   ├── dockerfile-server            # gRPC server container image
+│   ├── metrics.py                   # Server Prometheus metrics
+│   ├── server.py                    # UserService implementation
+│   ├── usermanagement.proto         # Service and message contracts
+│   ├── usermanagement_pb2.py        # Generated protobuf messages
+│   └── usermanagement_pb2_grpc.py   # Generated gRPC stubs
+├── KafkaAdmin/
+│   ├── cluster_metadata.py          # Topic creation and metadata logging
+│   ├── create_topic.py              # Topic provisioning helpers
+│   └── dockerfile-kafka-admin       # Kafka admin container image
+├── Manifests/
+│   ├── Prometheus-config.yaml       # Prometheus Deployment, Service and PV/PVC
+│   ├── alert-manager-kubernetes-config.yaml
+│   ├── alert-notifier-config.yaml
+│   ├── alert-system-config.yaml
+│   ├── brokers-config.yaml          # ZooKeeper-coordinated Kafka brokers
+│   ├── data-collector-config.yaml
+│   ├── kafka-admin-config.yaml
+│   ├── mysql-config.yaml
+│   ├── redis-config.yaml
+│   ├── server-config.yaml
+│   └── zookeeper-config.yaml
+├── Prometheus/
+│   ├── alert-manager-config.yaml    # Alertmanager SMTP routing
+│   ├── alert_rules.yaml             # PromQL alerting rules
+│   ├── config.yml                   # Scrape and rule configuration
+│   ├── dockerfile-alert-manager     # Alertmanager container image
+│   └── dockerfile-prometheus        # Prometheus container image
+└── README.md
+```
+
+> `gRPC/ools/` is a vendored copy of the `grpcio` runtime and is not part of the application source.
+
+---
+
+## Prerequisites
+
+| Requirement | Version / Notes |
+|---|---|
+| Python | 3.9 (matches the Docker base images) |
+| Docker | 24 or later |
+| Minikube | 1.30 or later, with a working driver |
+| kubectl | A version compatible with the Minikube cluster |
+| MySQL | Provided by the `mysql` image; no local installation required |
+| Redis | Provided by the `redis:6.2` image |
+| Kafka and ZooKeeper | Provided by `confluentinc` images |
+| Network access | Required for Yahoo Finance and the configured SMTP server |
+| SMTP account | Required for email delivery |
+
+No environment variables are read by the application code. Configuration is stored in Python modules and YAML files, as described in [Configuration](#configuration).
+
+---
+
+## Installation
+
+### 1. Clone the repository
+
+```bash
+git clone <repository-url>
+cd Progetto-DSBD
+```
+
+### 2. Configure credentials
+
+Update the database, SMTP and Alertmanager settings before building or deploying:
+
+- `DB/db_config.py`
+- `DB/dockerfile-mysql`
+- `AlertNotifierSystem/email_config.py`
+- `Prometheus/alert-manager-config.yaml`
+
+### 3. Build the container images
+
+Most images use the repository root as the build context. The MySQL, Kafka Admin and Prometheus images use their own directory as context because their Dockerfiles reference files from that directory.
+
+```bash
+docker build -f DB/dockerfile-mysql -t <registry>/mysql-personalizzata:v1 DB
+docker build -f gRPC/dockerfile-server -t <registry>/server-grpc:v1 .
+docker build -f DataCollector/dockerfile-datacollector -t <registry>/data-collector-image:v1 .
+docker build -f AlertSystem/dockerfile-alertsystem -t <registry>/alert-system:v1 .
+docker build -f AlertNotifierSystem/dockerfile-notifier -t <registry>/alert-notifier:v1 .
+docker build -f KafkaAdmin/dockerfile-kafka-admin -t <registry>/kafka-admin-image:v1 KafkaAdmin
+docker build -f Prometheus/dockerfile-prometheus -t <registry>/prometheus:v1 Prometheus
+docker build -f Prometheus/dockerfile-alert-manager -t <registry>/alert-manager:v1 Prometheus
+```
+
+The Kubernetes manifests reference prebuilt images under the `alberto2106` and `mygiuseppe09` Docker Hub accounts. Either publish the rebuilt images under those names or update the `image:` fields in `Manifests/` to match your registry.
+
+### 4. Start Minikube
+
+```bash
+minikube start --driver=docker
+```
+
+### 5. Deploy the platform
+
+```bash
+kubectl apply -f Manifests/
+```
+
+Startup is coordinated by `initContainers`. The expected order is:
+
+1. Alertmanager
+2. Redis
+3. MySQL
+4. ZooKeeper
+5. Kafka brokers
+6. gRPC server
+7. Alert system
+8. Alert notifier
+9. Data collector
 10. Prometheus
 
-	 
+Verify the deployment:
 
-* **Chiave ‘replicas’ di ‘spec’:** si è scelto di impostare ad 1 tale parametro per tutti i deployment per uno scenario iniziale in cui il sistema non è sottoposto a un carico elevato, ma con la consapevolezza che, nel caso in cui fosse necessario uno scale-out del sistema, basterebbe aumentare tale valore e k8s si occuperebbe di gestire automaticamente la replicazione e il load balancing delle richieste tra le varie repliche. Per consentire ciò si è deciso, inoltre, di modificare il server–grpc e si è scelto di aggiungere redis come nuovo microservizio, in modo da garantire il rispetto della politica *at-most-once* anche nel caso in cui si decidesse, appunto, di avere più repliche del server. 
+```bash
+kubectl get pods
+kubectl get services
+```
 
-              
+### 6. Generate the gRPC stubs (optional)
 
-* **Prometheus**
+The generated files are committed to the repository. Regenerate them only after modifying `gRPC/usermanagement.proto`:
 
-**![photo_2025-01-06_12-59-34](https://github.com/user-attachments/assets/e830963e-f103-4e7e-9f74-1236294534c3)**
+```bash
+python -m grpc_tools.protoc \
+  -I gRPC \
+  --python_out=gRPC \
+  --grpc_python_out=gRPC \
+  gRPC/usermanagement.proto
+```
 
-**\- N.B:** è stata utilizzata la libreria prometheus\_client di python.
+### 7. Run the client
 
-* **Data Collector**:  si è scelto di raccogliere le seguenti metriche:  
-  * **monitored\_tickers** (Gauge): è il numero di tickers (distinti) che sono presenti nel database. In particolare, al metodo set sull’oggetto Gauge è stata passata la lunghezza della lista restituita dalla funzione fetch\_ticker\_from\_db.  
-    * La scelta di questa metrica è motivata dal fatto che consente di identificare rapidamente problemi nei processi di raccolta e nell’aggiornamento dei dati.  
-  * **production\_latency** (Histogram): ogni volta che il Data Collector invia un messaggio al broker Kafka, viene calcolata la latenza totale, partendo dal momento in cui la produzione del messaggio inizia fino a quando il broker ha finito di scriverlo in tutte le repliche In-Sync. Questo valore viene poi osservato dalla metrica, che registra la latenza in bucket predefiniti (fino a 5 secondi), consentendo un’analisi dettagliata delle prestazioni.   
-    * Una latenza elevata potrebbe indicare problemi di rete o un  sovraccarico del broker, rendendo questa metrica fondamentale per identificare e risolvere eventuali colli di bottiglia.  
-  * **request\_to\_yf** (Counter): tiene traccia del numero totale di richieste effettuate dal Data Collector verso il servizio esterno Yahoo Finance, permettendo di valutare il carico generato dal sistema e di identificare eventuali anomalie come un numero insolitamente alto (o basso) di richieste, o consentendo di distinguere se gli eventuali problemi di risposta sono causati da limitazioni del servizio esterno o da errori interni.   
-    * Nello specifico, la metrica viene incrementata solo per le richieste effettivamente gestite.
+The gRPC server Service exposes two endpoints. Use the first URL returned by Minikube, which corresponds to port `50051`:
 
-* **Server:** si è scelto di raccogliere le seguenti metriche:  
-  * **cache\_size** (Gauge): monitora il numero totale di chiavi memorizzate nella cache Redis.   
-    * Consente di monitorare il corretto aggiornamento della cache.   
-  * **response\_time\_seconds** (Histogram): è una metrica simile sia per struttura che per scopo alla production\_latency vista per il Data Collector. Nello specifico, è calcolata per ogni funzione del server che gestisce una richiesta e consiste nella differenza tra gli istanti di tempo finali e iniziali di tali funzioni.   
-    * Permette di mettere in luce, con precisione, i punti in cui il codice impiega più tempo a rispondere, segnalando così eventuali colli di bottiglia e fornendo una visione approfondita delle prestazioni complessive del Server.  
-  * **request\_total** (counter): è un contatore che viene incrementato ogni volta che il Server riceve una nuova richiesta.   
-    * In questo modo è possibile capire come varia il carico a cui è sottoposto il Server e, di conseguenza, sarà possibile prevedere eventuali picchi di utilizzo.  
-  * **success\_request** (counter): è un contatore che si incrementa ogni volta che il Server gestisce con esito positivo una richiesta.   
-    * Confrontando il valore di questa con quello di *request\_total*, si può calcolare il tasso di successo (e di fallimento) dell’applicazione.   
-  * **login\_failures\_total** (counter): contatore che si incrementa ogni volta che un’operazione di login fallisce.   
-    * Grazie a questa metrica, è possibile individuare potenziali anomalie di sicurezza (attacchi di tipo brute force) o, più semplicemente, potrebbe indicare problemi di usabilità.
+```bash
+minikube service grpc-server-service --url
+python gRPC/client.py <port>
+```
 
-* **Alert Manager**
+If the client modules are not on the Python path, run:
 
-  * **Data Collector**: si è scelto di utilizzare delle regole di alerting riguardanti le metriche *monitored\_tickers* e *production\_latency*, in particolare:  
-    * **DrasticDropInMonitoredTickers**: la regola si attiva se il numero di ticker monitorati diminuisce di oltre 10 nell’arco di 5 minuti. Un calo così repentino potrebbe segnalare problemi che richiedono un intervento urgente di verifica.  
-    * **HighProductionLatency**: se l’80° percentile della latenza osservata nelle ultime 24 ore supera i 2 secondi (ovvero, almeno il 20% delle latenze misurate nell'ultimo giorno ha superato i 2 secondi), l’allerta indica che la fase di produzione kafka sta subendo ritardi; ovvero, potrebbero esserci problemi a livello di rete, di configurazione di Kafka o del codice stesso.
+```bash
+PYTHONPATH=gRPC python gRPC/client.py <port>
+```
 
-  * **Server:** si è scelto di utilizzare delle regole di alerting riguardanti le metriche *login\_failures\_total* e *response\_time\_seconds\_bucket*, in particolare:  
-    * **HighResponseTimePerRequest**:  l’allerta si attiva quando l’80° percentile del tempo di risposta del server supera i 2 secondi negli ultimi 10 minuti e risulta utile per individuare rallentamenti nelle chiamate in ingresso.  
-    * **LoginFailuresSpike**: rileva se, in un intervallo di 5 minuti, avvengono più di 50 tentativi di login falliti. Un picco simile può segnalare problemi di sicurezza o difficoltà generali di accesso da parte di molti utenti in contemporanea.	
-## File per il Build e il Deploy
-[Build&Deploy&Setup_info.pdf](https://github.com/user-attachments/files/18319050/Build.Deploy.Setup_info.pdf)
+---
 
+## Configuration
 
+### Configuration files
+
+| Setting | Location | Description |
+|---|---|---|
+| MySQL host, user, password, database | `DB/db_config.py` | Used by the gRPC server, data collector and alert system. |
+| MySQL image credentials | `DB/dockerfile-mysql` | Must match `DB/db_config.py`. |
+| Redis endpoint | `gRPC/server.py` | `redis:6379`, database `0`. |
+| SMTP host, sender and password | `AlertNotifierSystem/email_config.py` | Used by the notifier for STARTTLS delivery. |
+| Alertmanager SMTP and recipient | `Prometheus/alert-manager-config.yaml` | Used for Prometheus alert notifications. |
+| Prometheus scrape targets | `Prometheus/config.yml` | Targets `prometheus-service:9090`, `data-collector-service:9999` and `grpc-server-service:9999`. |
+| Alerting rules | `Prometheus/alert_rules.yaml` | `HighResponseTimePerRequest`, `LoginFailuresSpike`, `DrasticDropInMonitoredTickers` and `HighProductionLatency`. |
+| Kafka bootstrap servers and topics | `KafkaAdmin/create_topic.py` | Three brokers, topics `to-alert-system` and `to-notifier`, one partition and replication factor three. |
+| gRPC port | `gRPC/server.py` | Insecure listener on `[::]:50051`. |
+| Metrics port | `gRPC/server.py`, `DataCollector/data_collector.py` | Prometheus HTTP server on port `9999`. |
+
+### Exposed services
+
+| Service | Type | Ports | NodePort |
+|---|---|---|---|
+| `grpc-server-service` | NodePort | `50051`, `9999` | `30051` for gRPC |
+| `prometheus-service` | NodePort | `9090` | `30120` |
+| `mysql-container` | ClusterIP | `3306` | - |
+| `redis` | ClusterIP | `6379` | - |
+| `alert-manager-service` | ClusterIP | `9093` | - |
+| `zookeeper-service` | ClusterIP | `2181` | - |
+| `kafka-broker-1-service` to `kafka-broker-3-service` | ClusterIP | `9092` | - |
+| `data-collector-service` | ClusterIP | `9999` | - |
+
+### CLI flags
+
+The gRPC client requires a single positional argument:
+
+```bash
+python gRPC/client.py <port>
+```
+
+`<port>` is the local port of the gRPC endpoint exposed by Minikube.
+
+### Threshold semantics
+
+- `low_value` and `high_value` are optional; `-1` disables the corresponding threshold.
+- `0` and values in `[0, 1)` are rejected during registration and updates.
+- When both thresholds are positive, `high_value` must be greater than `low_value`.
+- The average RPC accepts a number of values; when fewer rows are available, the response reports the actual count used.
+
+### Security notes
+
+- The repository contains database and SMTP credentials for the course environment. Rotate them and inject secrets through Kubernetes Secrets or a secret manager before any production use.
+- The gRPC channel is insecure by design for the course setup. Add TLS and authentication for production deployments.
+- The gRPC server seeds demo users at startup through `populate_db()`. The demo password is `1234`; remove or replace this seeding logic before production use.
+
+---
+
+## Usage and Examples
+
+### Interactive client
+
+```bash
+minikube service grpc-server-service --url
+PYTHONPATH=gRPC python gRPC/client.py 50051
+```
+
+Typical flow:
+
+1. Select `1` to register an account, providing email, password, ticker and optional thresholds.
+2. Select `2` to log in.
+3. From the authenticated menu, update the ticker, manage thresholds, retrieve the latest value, compute averages or show account details.
+4. Select `0` to log out or exit.
+
+### gRPC API
+
+| Method | Request | Response | Purpose |
+|---|---|---|---|
+| `RegisterUser` | `UserRegisterRequest` | `UserResponse` | Creates an account with a bcrypt password hash. |
+| `LoginUser` | `UserLoginRequest` | `UserResponse` | Verifies credentials against the stored hash. |
+| `UpdateUser` | `UserUpdateRequest` | `UserResponse` | Changes the followed ticker. |
+| `DeleteUser` | `UserIdentifier` | `UserResponse` | Deletes the account. |
+| `UpdateLowValue` | `LowThresholdRequest` | `UserResponse` | Updates or clears the lower threshold. |
+| `UpdateHighValue` | `HighThresholdRequest` | `UserResponse` | Updates or clears the upper threshold. |
+| `GetLatestValue` | `UserIdentifier` | `StockValueResponse` | Returns the most recent stored price. |
+| `GetAverageValue` | `AverageRequest` | `AverageResponse` | Averages the most recent `num_values` samples. |
+| `ShowDetails` | `UserIdentifier` | `DetailsResponse` | Returns ticker and thresholds. |
+
+### Programmatic client example
+
+Run the snippet from the repository root with `PYTHONPATH=gRPC`, or from the `gRPC/` directory.
+
+```python
+import uuid
+
+import grpc
+import usermanagement_pb2
+import usermanagement_pb2_grpc
+
+metadata = [
+    ("user_id", "user@example.com"),
+    ("request_id", str(uuid.uuid4())),
+]
+
+with grpc.insecure_channel("127.0.0.1:50051") as channel:
+    stub = usermanagement_pb2_grpc.UserServiceStub(channel)
+    response = stub.GetLatestValue(
+        usermanagement_pb2.UserIdentifier(email="user@example.com"),
+        timeout=2,
+        metadata=metadata,
+    )
+    print(response.success, response.ticker, response.value, response.timestamp)
+```
+
+### Data collection
+
+The collector starts 30 seconds after launch, registers Prometheus metrics on port `9999` and then:
+
+1. Reads the distinct tickers followed by users.
+2. Fetches the latest closing price from Yahoo Finance through the circuit breaker.
+3. Converts the price from USD to EUR using a fixed rate of `0.9`.
+4. Inserts the sample into the `Data` table.
+5. Attempts to delete the oldest sample when a ticker exceeds 200 rows.
+6. Publishes an invalidation message to `to-alert-system`.
+
+Polling occurs every 2 minutes for the first 300 cycles and every hour afterwards. A deliberate 4-second delay before producing the Kafka message is retained to exercise the alerting path.
+
+### Monitoring
+
+Expose Prometheus locally:
+
+```bash
+minikube service prometheus-service --url
+```
+
+Scrape a metrics endpoint directly:
+
+```bash
+kubectl port-forward service/grpc-server-service 9999:9999
+curl http://127.0.0.1:9999/metrics
+```
+
+Example PromQL queries:
+
+```promql
+histogram_quantile(0.8, rate(response_time_seconds_bucket[10m]))
+increase(login_failures_total[5m])
+delta(monitored_tickers[5m])
+histogram_quantile(0.8, rate(production_latency_bucket[24h]))
+```
+
+### Alert rules
+
+| Alert | Expression | Severity | Meaning |
+|---|---|---|---|
+| `HighResponseTimePerRequest` | `histogram_quantile(0.8, rate(response_time_seconds_bucket[10m])) > 2` | warning | The 80th percentile of gRPC response latency exceeds 2 seconds. |
+| `LoginFailuresSpike` | `increase(login_failures_total[5m]) > 50` | critical | More than 50 failed logins occurred in 5 minutes. |
+| `DrasticDropInMonitoredTickers` | `delta(monitored_tickers[5m]) < -10` | critical | The number of monitored tickers dropped by more than 10. |
+| `HighProductionLatency` | `histogram_quantile(0.8, rate(production_latency_bucket[24h])) > 2` | critical | The 80th percentile of Kafka production latency exceeds 2 seconds. |
+
+---
+
+## Validation and Troubleshooting
+
+The repository does not include an automated test suite. The following checks are recommended after changes:
+
+```bash
+python -m py_compile gRPC/server.py gRPC/client.py gRPC/metrics.py
+python -m compileall -q CQRS DataCollector CircuitBreaker AlertSystem AlertNotifierSystem KafkaAdmin DB
+```
+
+Common checks:
+
+```bash
+kubectl get pods
+kubectl describe pod <pod-name>
+kubectl logs <pod-name>
+kubectl get pv,pvc
+```
+
+- **Pods stuck in `Init`:** verify that the dependency Service is reachable and that `netcat` probes succeed.
+- **Pending PersistentVolumeClaims:** verify that the `hostPath` directories exist or that the storage class `standard` is available in Minikube.
+- **No emails:** verify the SMTP host, credentials and Alertmanager recipient configuration.
+- **Client timeouts:** the client retries each RPC up to 20 times with a 2-second deadline and reconnects when the server reports `UNAVAILABLE`.
+
+---
+
+## License
+
+No license file is included in this repository. Add an explicit license before redistributing the project.

@@ -52,10 +52,10 @@ metadata:
 spec:
   storageClassName: standard
   accessModes:
-    - ReadWriteOnce  # Permette l'accesso in lettura e scrittura a un solo nodo
+    - ReadWriteOnce  # Read-write access by a single node.
   resources:
     requests:
-      storage: 5Gi  # Dimensione dello spazio richiesto
+      storage: 5Gi  # Requested storage size.
   volumeName: mysql-pv 
 
 --- 

@@ -1,47 +1,53 @@
+"""Prometheus metric definitions for the gRPC server.
+
+All metrics carry the ``uservice`` and ``hostname`` labels so that multiple
+service instances can be distinguished in PromQL queries. Metric names and
+help strings are part of the monitoring contract and must remain stable.
+"""
+
 from prometheus_client import Counter
 from prometheus_client import Gauge
 from prometheus_client import Histogram
 import prometheus_client
-import socket   # Per ottenere dinamicamente il nome dell'host
+import socket
 
-HOSTNAME = socket.gethostname() # per avere il nodo che ospita lo script di esecuzione del server
-APP_NAME = "server_exporter" 
+# Hostname of the node running the server process.
+HOSTNAME = socket.gethostname()
+APP_NAME = "server_exporter"
 
 
-#### ELENCO DELLE METRICHE ######
-
-# ➤ per le performance del sistema.
+# System performance metrics.
 response_time_seconds = Histogram(
-    'response_time_seconds',                                                                    # nome
-    'Distribuzione della latenza di risposta del server per ogni richiesta',                    # descrizione
+    'response_time_seconds',
+    'Distribuzione della latenza di risposta del server per ogni richiesta',
     ['uservice', 'hostname', 'function'],
-    buckets=[0.1, 0.2, 0.5, 1.0, 2.0, 5.0]                                                                                                                                        # chiavi per le labels (per le PromQL)
+    buckets=[0.1, 0.2, 0.5, 1.0, 2.0, 5.0]
 )
 
-# ➤ per monitorare l'efficacia della cache e garantire che non venga saturata.
+# Cache effectiveness and saturation monitoring.
 cache_size = Gauge(
-    'cache_size',                              
-    'numero di entry nella cache',             
+    'cache_size',
+    'numero di entry nella cache',
     ['uservice', 'hostname']
 )
 
-# ➤ carico sul server.
+# Overall server load.
 request_total = Counter(
-    'request_total',                              
-    'numero di richiesta totali ricevute dal server',             
+    'request_total',
+    'numero di richiesta totali ricevute dal server',
     ['uservice', 'hostname']
 )
 
-# ➤ utile per monitorare il corretto funzionamento del server.
+# Successful request ratio.
 success_request = Counter(
     'success_request',
     'numero di richieste riuscite da parte del server',
     ['uservice', 'hostname']
 )
 
-# ➤  utile anche dal punto di vista della sicurezza (potrebbe, se alto, indicare la presenza di attacchi).
+# Security-oriented counter: a high value may indicate brute-force attempts.
 login_failures_total = Counter(
-    'login_failures_total',                              
-    'numero di entry nella cache',             
+    'login_failures_total',
+    'numero di entry nella cache',
     ['uservice', 'hostname']
 )

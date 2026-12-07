@@ -2,17 +2,17 @@
 apiVersion: apps/v1
 kind: Deployment
 
-metadata: # qui indichiamo i nomi e i labels associati al'oggetto Deploy
+metadata: # Deployment name and labels.
   name: server-deployment
   labels:
     app: server
 
 spec: 
   replicas: 1
-  selector: # sotto vi sono i POD che verranno gestiti dal Deployment
+  selector: # Pods managed by this Deployment.
     matchLabels: 
       app: server
-  template: # modello a partire dal quale vengono creati i POD
+  template: # Pod template.
     metadata: 
       labels:
         app: server
@@ -39,14 +39,14 @@ metadata:
 
 spec:
   type: NodePort
-  selector: # Si abbina ai Pod usando le stesse label del Deployment
+  selector: # Matches Pods through the Deployment labels.
     app: server
   ports:
     - name: grpc-port 
       protocol: TCP
-      port: 50051       # Porta del service (internamente visibile ai client)
-      targetPort: 50051 # Porta dal container del Pod
-      nodePort: 30051   # Porta del nodo (esterna al cluster)
+      port: 50051       # Service port exposed inside the cluster.
+      targetPort: 50051 # Container port.
+      nodePort: 30051   # Node port exposed outside the cluster.
     - name: server-prometheus-port
       protocol: TCP
       port: 9999

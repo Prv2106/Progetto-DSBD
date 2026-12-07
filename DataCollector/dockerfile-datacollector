@@ -1,3 +1,7 @@
+# Data collector image.
+# Build from the repository root:
+#   docker build -f DataCollector/dockerfile-datacollector -t <registry>/data-collector-image:v1 .
+
 FROM python:3.9
 
 WORKDIR /app

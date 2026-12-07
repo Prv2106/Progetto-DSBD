@@ -1,4 +1,8 @@
-FROM python:3.9  
+# Email notifier image.
+# Build from the repository root:
+#   docker build -f AlertNotifierSystem/dockerfile-notifier -t <registry>/alert-notifier:v1 .
+
+FROM python:3.9
 
 WORKDIR /app
 

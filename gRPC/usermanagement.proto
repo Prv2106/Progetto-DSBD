@@ -2,88 +2,87 @@ syntax = "proto3";
 
 package usermanagement;
 
+// User account management and stock-data retrieval service.
 service UserService {
-    // Metodi per la gestione degli utenti
+    // Account lifecycle.
     rpc RegisterUser (UserRegisterRequest) returns (UserResponse);
     rpc UpdateUser (UserUpdateRequest) returns (UserResponse);
     rpc DeleteUser (UserIdentifier) returns (UserResponse);
     rpc LoginUser (UserLoginRequest) returns (UserResponse);
 
-    // aggiornamento delle soglie
+    // Alert threshold updates.
     rpc UpdateHighValue (HighThresholdRequest) returns (UserResponse);
     rpc UpdateLowValue (LowThresholdRequest) returns (UserResponse);
-    
-    // Metodi per il recupero dei dati
+
+    // Stock data retrieval.
     rpc GetLatestValue (UserIdentifier) returns (StockValueResponse);
     rpc GetAverageValue (AverageRequest) returns (AverageResponse);
-    rpc ShowDetails(UserIdentifier) returns (DetailsResponse);
+    rpc ShowDetails (UserIdentifier) returns (DetailsResponse);
 }
 
-
-// Messaggi per le richieste
+// Request messages.
 message UserRegisterRequest {
-    string email = 1;
-    string password = 2;
-    string ticker = 3;
-    float low_value = 4;
-    float high_value = 5;
+    string email = 1;        // Unique email address of the new user.
+    string password = 2;     // Plain-text password, hashed server-side with bcrypt.
+    string ticker = 3;       // Stock ticker symbol to follow.
+    float low_value = 4;     // Optional lower threshold; -1 disables it.
+    float high_value = 5;    // Optional upper threshold; -1 disables it.
 }
 
 message UserUpdateRequest {
-    string email = 1;
-    string new_ticker = 2;
+    string email = 1;        // Email address of the user.
+    string new_ticker = 2;   // Replacement ticker symbol.
 }
 
-message UserLoginRequest{
-    string email = 1;
-    string password = 2;
+message UserLoginRequest {
+    string email = 1;        // Email address of the user.
+    string password = 2;     // Password to verify against the stored hash.
 }
 
 message UserIdentifier {
-    string email = 1;
+    string email = 1;        // Email address identifying the user.
 }
 
 message AverageRequest {
-    string email = 1;
-    int32 num_values = 2;
+    string email = 1;        // Email address of the user.
+    int32 num_values = 2;    // Number of most recent values to aggregate.
 }
 
 message LowThresholdRequest {
-    string email = 1;
-    float low_value = 2;
+    string email = 1;        // Email address of the user.
+    float low_value = 2;     // New lower threshold; -1 clears it.
 }
 
 message HighThresholdRequest {
-    string email = 1;
-    float high_value = 2;
+    string email = 1;        // Email address of the user.
+    float high_value = 2;    // New upper threshold; -1 clears it.
 }
 
-
-// Messaggi per le risposte
+// Response messages.
 message UserResponse {
-    bool success = 1;
-    string message = 2;
+    bool success = 1;        // Whether the operation completed successfully.
+    string message = 2;      // Human-readable outcome description.
 }
 
 message StockValueResponse {
-    bool success = 1;
-    string message = 2;
-    string ticker = 3;
-    float value = 4;
-    string timestamp = 5;
+    bool success = 1;        // Whether a value was found.
+    string message = 2;      // Human-readable outcome description.
+    string ticker = 3;       // Ticker symbol associated with the value.
+    float value = 4;         // Latest value expressed in EUR.
+    string timestamp = 5;    // Timestamp of the stored sample.
 }
 
 message AverageResponse {
-    bool success = 1;
-    string message = 2;
-    string ticker = 3;
-    float average = 4;
+    bool success = 1;        // Whether the average was computed.
+    string message = 2;      // Human-readable outcome description.
+    string ticker = 3;       // Ticker symbol associated with the average.
+    float average = 4;       // Average value expressed in EUR.
 }
 
-message DetailsResponse{
-    bool success = 1;
-    string ticker = 2;
-    float low_value = 3;
-    float high_value = 4;
-    string message = 5;
+message DetailsResponse {
+    bool success = 1;        // Whether the details were retrieved.
+    string ticker = 2;       // Ticker symbol followed by the user.
+    float low_value = 3;     // Lower threshold; -1 when unset.
+    float high_value = 4;    // Upper threshold; -1 when unset.
+    string message = 5;      // Human-readable outcome description.
 }

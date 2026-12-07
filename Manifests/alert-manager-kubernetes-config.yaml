@@ -2,7 +2,7 @@
 apiVersion: apps/v1
 kind: Deployment
 
-metadata: # qui indichiamo i nomi e i labels associati al'oggetto Deploy
+metadata: # Deployment name and labels.
   name: alert-manager-deployment
   labels:
     app: alert-manager
@@ -12,7 +12,7 @@ spec:
   selector: 
     matchLabels: 
       app: alert-manager
-  template: # modello a partire dal quale vengono creati i POD
+  template: # Pod template.
     metadata: 
       labels:
         app: alert-manager
@@ -24,7 +24,7 @@ spec:
             - containerPort: 9093
           volumeMounts:
             - name: alert-manager-data-volume
-              mountPath: /alertmanager # Monta il volume persistente
+              mountPath: /alertmanager # Mount point for the persistent volume.
       volumes:
         - name: alert-manager-data-volume
           persistentVolumeClaim:
@@ -47,8 +47,8 @@ spec:
   ports:
     - name: alert-manager-port
       protocol: TCP
-      port: 9093       # Porta del service (internamente visibile ai client)
-      targetPort: 9093 # Porta dal container del Pod
+      port: 9093       # Service port exposed inside the cluster.
+      targetPort: 9093 # Container port.
 
 ---
 
@@ -65,7 +65,7 @@ spec:
   accessModes:
     - ReadWriteOnce 
   hostPath:
-    path: /data/alertmanager # Percorso sul nodo
+    path: /data/alertmanager # Path on the host node.
     type: DirectoryOrCreate
 
 ---

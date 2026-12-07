@@ -1,4 +1,8 @@
-FROM python:3.9  
+# Alert evaluation and dispatch image.
+# Build from the repository root:
+#   docker build -f AlertSystem/dockerfile-alertsystem -t <registry>/alert-system:v1 .
+
+FROM python:3.9
 
 WORKDIR /app
 

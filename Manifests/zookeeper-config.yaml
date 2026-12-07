@@ -1,6 +1,6 @@
 
 apiVersion: v1
-kind: PersistentVolumeClaim # Richiesta di spazio di storage da parte di un pod
+kind: PersistentVolumeClaim # Storage request issued by a Pod.
 metadata:
   name: zookeeper-pvc
 spec:
@@ -15,7 +15,7 @@ spec:
 ---
 
 apiVersion: v1
-kind: PersistentVolume # oggetto Kubernetes che fornisce storage persistente
+kind: PersistentVolume # Kubernetes object providing persistent storage.
 metadata:
   name: zookeeper-pv
 spec:
@@ -23,21 +23,20 @@ spec:
     storage: 5Gi
   volumeMode: Filesystem
   accessModes:
-    - ReadWriteOnce # il volume può essere montato (in scrittura e lettura) da un singolo pod alla volta.
-  persistentVolumeReclaimPolicy: Retain # ovvero, se viene eliminata la 'claim', comunque non viene eliminato
+    - ReadWriteOnce # The volume can be mounted by a single Pod at a time.
+  persistentVolumeReclaimPolicy: Retain # The volume is kept after the claim is deleted.
   storageClassName: standard
   hostPath:
-    path: /mnt/data/zookeeper # il volume è mappato su questa directory del nodo fisico
+    path: /mnt/data/zookeeper # Host directory backing the volume.
 
-# Notiamo che tra la 'claim' e volume non ci sono riferimenti espliciti; infatti,
-# il binding avviene in maniera 'automatica' con K8s (sulla base delle specifiche).
-# il bind tra un PersistentVolumeClaim (PVC) e un PersistentVolume (PV) viene effettuato 
-# una sola volta, al momento della creazione del PVC, e una volta stabilito, rimane 
-# invariato fino a quando il PVC non viene eliminato (o il volume non è disponibile).
+# No explicit reference links this PVC to the PersistentVolume: Kubernetes binds
+# them automatically based on their specifications. The binding is established
+# once when the PVC is created and remains unchanged until the PVC is deleted
+# or the volume becomes unavailable.
 
 ---
 
-# Zookeeper Deployment
+# ZooKeeper Deployment.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -62,22 +61,22 @@ spec:
           env:
             - name: ZOOKEEPER_CLIENT_PORT
               value: "2181"
-            - name: ZOOKEEPER_TICK_TIME # tempo tra i tick del server Zookeeper
+            - name: ZOOKEEPER_TICK_TIME # Interval between ZooKeeper server ticks.
               value: "2000"
           volumeMounts:
-            - name: zookeeper-data # nome che viene utilizzato all'interno del pod per riferirsi al volume
+            - name: zookeeper-data # Volume name used inside the Pod.
               mountPath: /var/lib/zookeeper/data
-          securityContext: # permessi per poter accedere in scrittura nel volume
+          securityContext: # Permissions required to write to the mounted volume.
             runAsUser: 0
             runAsGroup: 0
       volumes:
         - name: zookeeper-data
           persistentVolumeClaim:
-            claimName: zookeeper-pvc # nome della 'claim' dichiarata prima
+            claimName: zookeeper-pvc # Name of the PVC declared above.
 
 ---
 
-# Zookeeper Service
+# ZooKeeper Service.
 apiVersion: v1
 kind: Service
 metadata:

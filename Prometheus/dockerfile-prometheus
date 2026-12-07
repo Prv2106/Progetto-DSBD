@@ -1,10 +1,14 @@
+# Prometheus image with project scraping and alerting configuration.
+# Build from the repository root using Prometheus as the build context:
+#   docker build -f Prometheus/dockerfile-prometheus -t <registry>/prometheus:v1 Prometheus
+
 FROM prom/prometheus:v2.0.0
 
-# file di configurazione (prometheus.yml e alert.rules)
+# Scraping configuration and alerting rules.
 COPY config.yml /etc/prometheus/config.yml
 COPY alert_rules.yaml /etc/prometheus/alert_rules.yaml
 
-# Comando per avviare Prometheus con i file di configurazione
+# Prometheus startup options.
 CMD ["--config.file=/etc/prometheus/config.yml", \
      "--storage.tsdb.path=/prometheus", \
      "--web.console.libraries=/usr/share/prometheus/console_libraries", \

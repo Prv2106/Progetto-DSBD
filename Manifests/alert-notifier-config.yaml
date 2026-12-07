@@ -1,4 +1,4 @@
-# AlertNotifier Deployment
+# Alert notifier Deployment.
 apiVersion: apps/v1
 kind: Deployment
 
@@ -26,7 +26,7 @@ spec:
             - "sh"
             - "-c"
             - |
-              # Tentativo di connessione ai 3 Kafka brokers. Si esegue fino a che non si connette ad uno di essi
+              # Attempt to reach one of the three Kafka brokers; retry until one is available.
               for broker in "kafka-broker-1-service:9092" "kafka-broker-2-service:9092" "kafka-broker-3-service:9092"; do
                 echo "Trying to connect to $broker..."
                 until nc -zv $broker; do

@@ -1,4 +1,8 @@
-FROM python:3.9  
+# gRPC user-management server image.
+# Build from the repository root:
+#   docker build -f gRPC/dockerfile-server -t <registry>/server-grpc:v1 .
+
+FROM python:3.9
 
 WORKDIR /app
 

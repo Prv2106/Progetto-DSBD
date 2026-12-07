@@ -92,7 +92,7 @@ spec:
 
 ---
 
-# Kafka Brokers Deployment
+# Kafka broker Deployments.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -116,7 +116,7 @@ spec:
       containers:
         - name: kafka-broker-1
           image: confluentinc/cp-kafka:latest
-          securityContext: # permessi per poter accedere in scrittura nel volume
+          securityContext: # Permissions required to write to the mounted volume.
             runAsUser: 0
             runAsGroup: 0
           ports:
@@ -169,7 +169,7 @@ spec:
       containers:
         - name: kafka-broker-2
           image: confluentinc/cp-kafka:latest
-          securityContext: # permessi per poter accedere in scrittura nel volume
+          securityContext: # Permissions required to write to the mounted volume.
             runAsUser: 0
             runAsGroup: 0
           ports:
@@ -222,7 +222,7 @@ spec:
       containers:
         - name: kafka-broker-3
           image: confluentinc/cp-kafka:latest
-          securityContext: # permessi per poter accedere in scrittura nel volume
+          securityContext: # Permissions required to write to the mounted volume.
             runAsUser: 0
             runAsGroup: 0
           ports:
@@ -252,7 +252,7 @@ spec:
 
 ---
 
-# Kafka Broker Services
+# Kafka broker Services.
 apiVersion: v1
 kind: Service
 metadata:
