@@ -510,4 +510,4 @@ kubectl get pv,pvc
 
 ## License
 
-No license file is included in this repository. Add an explicit license before redistributing the project.
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
